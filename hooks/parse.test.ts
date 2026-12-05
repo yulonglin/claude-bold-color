@@ -66,3 +66,8 @@ test('nesting the parser cannot read sends the row back to the engine', () => {
 test('single-letter and escaped emphasis still read', () => {
   expect(faithful('*a* and \\*lit\\* and **b**')?.map(n => n.t)).toEqual(['italic', 'text', 'bold'])
 })
+
+test('an unreadable row falls back only for its own paragraph', () => {
+  const groups = split('**Lead** with *italics*.\n\n- Match *.md and *.txt files', true)
+  expect(groups.map(g => g.kind)).toEqual(['styled', 'markdown'])
+})

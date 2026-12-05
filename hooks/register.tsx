@@ -1,6 +1,6 @@
 import type { Register, RenderChildren } from 'claude-code'
 
-import { faithful, hasEmphasis, needsWholeMessage, split } from './parse'
+import { hasEmphasis, needsWholeMessage, split } from './parse'
 import type { Group, Inline, Row } from './parse'
 
 // Claude Code's own orange accent: a theme key, so it follows the light and dark
@@ -30,24 +30,6 @@ function parse(text: string): Group[] | null {
     const styledRows = groups?.reduce((n, g) => n + (g.kind === 'styled' ? g.rows.length : 0), 0) ?? 0
     if (styledRows === 0 || styledRows > MAX_STYLED_ROWS) {
       groups = null
-    }
-    // Parse each redrawn row once; a row the parser cannot read faithfully sends the
-    // whole block back to the engine.
-    for (const g of groups ?? []) {
-      if (g.kind !== 'styled') {
-        continue
-      }
-      for (const r of g.rows) {
-        const runs = faithful(r.text)
-        if (!runs) {
-          groups = null
-          break
-        }
-        r.runs = runs
-      }
-      if (!groups) {
-        break
-      }
     }
     if (parsed.size >= 256) {
       parsed.delete(parsed.keys().next().value as string)

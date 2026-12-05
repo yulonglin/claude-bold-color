@@ -31,7 +31,9 @@ Two rows in the config menu: **Colour bold text** turns the whole mod off, and *
 
 ## Performance
 
-The hook's matcher is a regular expression on the reply text, so Claude Code skips every block that has no bold or italic marker without calling the mod. Parses are cached by text, and a block with more than 100 emphasised rows is left to the native renderer. Measured in the engine's test harness: about 0.5 ms extra for a typical reply, and a few ms worst case for one long block. The cost depends on what is drawn on screen, not on the length of the conversation.
+The hook's matcher is a regular expression on the reply text, so Claude Code skips every block that has no bold or italic marker without calling the mod. Parses are cached by text, and a block with more than 100 emphasised rows is left to the native renderer. Measured in the engine's test harness: about 0.5 ms extra for a typical reply, and a few ms worst case for one long block. In a real terminal session (a bold-heavy reply, then 30 window resizes, three runs each way), Claude Code used 7.6–7.8 s of CPU with the mod and 7.0–7.5 s without, which includes loading the mod. The cost depends on what is drawn on screen, not on the length of the conversation.
+
+A paragraph or list the parser cannot read exactly as Claude Code would (for example a stray `*`, as in `*.md and *.txt`) is left to Claude Code's own renderer, so it stays uncoloured rather than drawn differently.
 
 ## Development
 

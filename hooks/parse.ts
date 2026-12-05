@@ -105,15 +105,23 @@ export function split(text: string, italics = false): Group[] {
           (!isList && INDENTED_CODE.test(l)),
       ) || !hasEmphasis(body, italics)
     const last = groups[groups.length - 1]
+    // Parse each row once; a row the parser cannot read faithfully (a `*` no rule
+    // consumed) leaves only its own chunk to the engine's renderer.
+    const rows = isPlain ? [] : toRows(chunk)
+    const faithfulRows = rows.every(r => {
+      const runs = faithful(r.text)
+      r.runs = runs ?? undefined
+      return runs !== null
+    })
 
-    if (isPlain) {
+    if (isPlain || !faithfulRows) {
       if (last?.kind === 'markdown') {
         last.text += `\n\n${body}`
       } else {
         groups.push({ kind: 'markdown', text: body })
       }
     } else {
-      groups.push({ kind: 'styled', rows: toRows(chunk) })
+      groups.push({ kind: 'styled', rows })
     }
   }
 
