@@ -1,0 +1,6 @@
+{
+  "name": "claude-bold-color",
+  "description": "Coloured bold and italics in Claude Code replies, for terminals with no bold-colour setting",
+  "owner": { "name": "Yulong Lin" },
+  "plugins": [{ "name": "bold-color", "source": "./" }]
+}
