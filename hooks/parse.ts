@@ -14,6 +14,8 @@ export type Row = {
   /** What precedes the text: a list marker, a quote bar, or nothing. */
   marker: { kind: 'bullet' } | { kind: 'ordered'; n: string } | { kind: 'quote' } | null
   text: string
+  /** The row's inline runs, parsed once by `faithful`. */
+  runs?: Inline[]
 }
 
 export type Group = { kind: 'markdown'; text: string } | { kind: 'styled'; rows: Row[] }
@@ -39,7 +41,7 @@ const QUOTE = /^\s{0,3}>\s?(.*)$/
 // Bold `**x**` / `__x__`, and italic `*x*` / `_x_` where `_` is not inside a word,
 // so snake_case names and paths do not count as emphasis.
 export const BOLD = /\*\*[^*\n]+?\*\*|(^|[^\w])__[^_\n]+?__(?!\w)/
-export const ITALIC = /(^|[^*\w])\*(?![\s*])[^*\n]+?\*(?!\*)|(^|[^\w])_(?![\s_])[^_\n]+?_(?!\w)/
+export const ITALIC = /(^|[^*\w])\*(?![\s*])[^*\n]*?[^\s*]\*(?!\*)|(^|[^\w])_(?![\s_])[^_\n]*?[^\s_]_(?!\w)/
 
 /** Bold or italic markers anywhere: the hook's matcher, so the engine skips other blocks. */
 export const EMPHASIS = new RegExp(`${BOLD.source}|${ITALIC.source}`)
@@ -148,6 +150,19 @@ function toRows(lines: string[]): Row[] {
   return rows
 }
 
+let stray = false
+
+/**
+ * Parses a row's inline markdown, or answers null when a `*` is left that no rule
+ * consumed (such as `*outer **inner** outer*`): the caller then leaves the block to
+ * the engine's renderer rather than draw stray asterisks.
+ */
+export function faithful(s: string): Inline[] | null {
+  stray = false
+  const runs = inline(s)
+  return stray ? null : runs
+}
+
 /** Parses one row's inline markdown into nested runs. */
 export function inline(s: string): Inline[] {
   const out: Inline[] = []
@@ -171,6 +186,9 @@ export function inline(s: string): Inline[] {
     } else if ((m = /^`([^`]+)`/.exec(rest))) {
       flush()
       out.push({ t: 'code', v: m[1] ?? '' })
+    } else if ((m = /^\*\*\*([^*\n]+?)\*\*\*(?!\*)/.exec(rest))) {
+      flush()
+      out.push({ t: 'bold', c: [{ t: 'italic', c: inline(m[1] ?? '') }] })
     } else if ((m = /^\*\*((?:`[^`]*`|\\.|[^`\\])+?)\*\*/.exec(rest)) || (m = /^__(.+?)__(?!\w)/.exec(rest))) {
       flush()
       out.push({ t: 'bold', c: inline(m[1] ?? '') })
@@ -185,12 +203,17 @@ export function inline(s: string): Inline[] {
       flush()
       out.push({ t: 'link', href: m[2] ?? '', c: inline(m[1] ?? '') })
     } else if (
-      (m = /^\*(?!\s)([^*]+?)\*(?!\*)/.exec(rest)) ||
-      ((i === 0 || /\W/.test(s[i - 1] ?? ' ')) && (m = /^_(?!\s)([^_]+?)_(?!\w)/.exec(rest)))
+      // A closing delimiter cannot follow whitespace: `*.md and *.txt` stays literal.
+      (m = /^\*(?![\s*])([^*]*?[^\s*])\*(?!\*)/.exec(rest)) ||
+      ((i === 0 || /\W/.test(s[i - 1] ?? ' ')) && (m = /^_(?![\s_])([^_]*?[^\s_])_(?!\w)/.exec(rest)))
     ) {
       flush()
       out.push({ t: 'italic', c: inline(m[1] ?? '') })
     } else {
+      if (s[i] === '*') {
+        // A `*` no rule consumed: the engine's renderer may read it differently.
+        stray = true
+      }
       plain += s[i] ?? ''
       i += 1
       continue

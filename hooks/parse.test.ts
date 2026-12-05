@@ -1,7 +1,7 @@
 // Parser edge cases found in code review (Dec 2026): each one falls back to native rendering or parses correctly.
 import { expect, test } from 'claude-code/testing'
 
-import { inline, needsWholeMessage, split } from './parse'
+import { faithful, hasEmphasis, inline, needsWholeMessage, split } from './parse'
 import type { Inline } from './parse'
 
 const flat = (nodes: Inline[]): string =>
@@ -46,4 +46,23 @@ test('escaped stars draw literally', () => {
 test('a list chunk with indented children is still redrawn', () => {
   const [group] = split('- **a**\n    - nested')
   expect(group?.kind).toBe('styled')
+})
+
+test('a closing star after a space is not emphasis: globs stay literal', () => {
+  expect(hasEmphasis('Match *.md and *.txt files', true)).toBe(false)
+  expect(faithful('**Match** *.md and *.txt files')).toBeNull()
+})
+
+test('triple stars are bold italic with no stray stars', () => {
+  const runs = faithful('***both*** done')
+  expect(runs?.[0]).toEqual({ t: 'bold', c: [{ t: 'italic', c: [{ t: 'text', v: 'both' }] }] })
+  expect(flat(runs ?? [])).toBe('both done')
+})
+
+test('nesting the parser cannot read sends the row back to the engine', () => {
+  expect(faithful('*outer **inner** outer*')).toBeNull()
+})
+
+test('single-letter and escaped emphasis still read', () => {
+  expect(faithful('*a* and \\*lit\\* and **b**')?.map(n => n.t)).toEqual(['italic', 'text', 'bold'])
 })

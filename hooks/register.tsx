@@ -1,6 +1,6 @@
 import type { Register, RenderChildren } from 'claude-code'
 
-import { hasEmphasis, inline, needsWholeMessage, split } from './parse'
+import { faithful, hasEmphasis, needsWholeMessage, split } from './parse'
 import type { Group, Inline, Row } from './parse'
 
 // Claude Code's own orange accent: a theme key, so it follows the light and dark
@@ -31,6 +31,24 @@ function parse(text: string): Group[] | null {
     if (styledRows === 0 || styledRows > MAX_STYLED_ROWS) {
       groups = null
     }
+    // Parse each redrawn row once; a row the parser cannot read faithfully sends the
+    // whole block back to the engine.
+    for (const g of groups ?? []) {
+      if (g.kind !== 'styled') {
+        continue
+      }
+      for (const r of g.rows) {
+        const runs = faithful(r.text)
+        if (!runs) {
+          groups = null
+          break
+        }
+        r.runs = runs
+      }
+      if (!groups) {
+        break
+      }
+    }
     if (parsed.size >= 256) {
       parsed.delete(parsed.keys().next().value as string)
     }
@@ -56,7 +74,7 @@ export const register: Register = (on, options) => {
       component: 'AssistantMessage',
       surface: 'terminal',
       props: {
-        text: /\*\*[^*\n]+?\*\*|(^|[^\w])__[^_\n]+?__(?!\w)|(^|[^*\w])\*(?![\s*])[^*\n]+?\*(?!\*)|(^|[^\w])_(?![\s_])[^_\n]+?_(?!\w)/,
+        text: /\*\*[^*\n]+?\*\*|(^|[^\w])__[^_\n]+?__(?!\w)|(^|[^*\w])\*(?![\s*])[^*\n]*?[^\s*]\*(?!\*)|(^|[^\w])_(?![\s_])[^_\n]*?[^\s_]_(?!\w)/,
       },
     },
     ($, e, next) => {
@@ -138,12 +156,12 @@ export const register: Register = (on, options) => {
     // not the parse, is most of the cost on a long reply.
     const row = (r: Row, k: string) => {
       if (!r.marker && r.depth === 0) {
-        return <Text key={k}>{runs(inline(r.text), k)}</Text>
+        return <Text key={k}>{runs(r.runs ?? [], k)}</Text>
       }
       return (
         <Box key={k} flexDirection="row" marginLeft={r.depth * 2}>
           <Text dimColor={r.marker?.kind === 'quote'}>{marker(r)}</Text>
-          <Text italic={r.marker?.kind === 'quote'}>{runs(inline(r.text), k)}</Text>
+          <Text italic={r.marker?.kind === 'quote'}>{runs(r.runs ?? [], k)}</Text>
         </Box>
       )
     }
