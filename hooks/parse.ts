@@ -52,6 +52,18 @@ export function hasEmphasis(text: string, italics = false): boolean {
   return BOLD.test(withoutCode) || (italics && ITALIC.test(withoutCode))
 }
 
+/** A blockquote line: the engine draws its body italic, so the mod colours it with italics. */
+export const QUOTE_LINE = /(?:^|\n)\s{0,3}>/
+
+/** True when the text holds a blockquote line outside fenced code. */
+export function hasQuote(text: string): boolean {
+  return QUOTE_LINE.test(text.replace(/(```|~~~)[\s\S]*?(\1|$)/g, ''))
+}
+
+// Block syntax inside a quote that the row renderer would draw as literal text:
+// a nested quote, a list, a fence, a heading or a table. Such quotes stay native.
+const QUOTE_BLOCK = /^\s*(>|[-*+]\s|\d{1,9}[.)]\s|`{3,}|~{3,}|#{1,6}\s|\|)/
+
 /** True when the text holds a `**` or `__` bold span outside code. */
 export const hasBold = (text: string): boolean => hasEmphasis(text)
 
@@ -95,6 +107,11 @@ export function split(text: string, italics = false): Group[] {
   for (const chunk of chunks) {
     const body = chunk.join('\n')
     const isList = LIST.test(chunk[0] ?? '')
+    // With italics on, a quote is redrawn even without emphasis, so its italic body takes
+    // the italic colour. A quote holding block syntax stays native in either case.
+    const quoteLines = chunk.map(l => QUOTE.exec(l)?.[1]).filter((q): q is string => q !== undefined)
+    const quoteHasBlocks = quoteLines.some(q => QUOTE_BLOCK.test(q))
+    const isQuote = italics && quoteLines.length > 0
     const isPlain =
       chunk.some(
         l =>
@@ -103,7 +120,9 @@ export function split(text: string, italics = false): Group[] {
           HEADING.test(l) ||
           RULE_OR_SEPARATOR.test(l) ||
           (!isList && INDENTED_CODE.test(l)),
-      ) || !hasEmphasis(body, italics)
+      ) ||
+      quoteHasBlocks ||
+      (!isQuote && !hasEmphasis(body, italics))
     const last = groups[groups.length - 1]
     // Parse each row once; a row the parser cannot read faithfully (a `*` no rule
     // consumed) leaves only its own chunk to the engine's renderer.
@@ -145,7 +164,14 @@ function toRows(lines: string[]): Row[] {
         text: rest,
       })
     } else if (quote) {
-      rows.push({ depth: 0, marker: { kind: 'quote' }, text: quote[1] ?? '' })
+      const text = quote[1] ?? ''
+      const last = prev(rows)
+      if (last?.marker?.kind === 'quote' && last.text.trim() && text.trim() && !/ {2}$|\\$/.test(last.text)) {
+        // Consecutive quote lines are one paragraph, as markdown joins soft breaks.
+        last.text = `${last.text} ${text.trim()}`
+      } else {
+        rows.push({ depth: 0, marker: { kind: 'quote' }, text })
+      }
     } else if (prev(rows) && !/ {2}$|\\$/.test(prev(rows)!.text)) {
       // A continuation line joins the row above, as markdown joins soft breaks.
       const last = prev(rows)!
