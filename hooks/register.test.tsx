@@ -96,3 +96,38 @@ test('a path with # links to the whole path', async $ => {
   expect((await ui.find({ type: 'Link' }))?.props.href).toBe('file:///tmp/Q%231.md')
   await ui.unmount()
 })
+
+test('a quote with no emphasis is redrawn, its italic body in the italic colour', async $ => {
+  const ui = await mount($, 'Intro line.\n\n> A plain quote with `code` in it.\n> Second line.')
+  const texts = await ui.findAll({ type: 'Text' })
+  const body = texts.find(t => t.props.color === 'merged')
+  expect(body?.props.italic).toBe(true)
+  expect(body?.text).toContain('A plain quote with')
+  expect(body?.text).toContain('Second line.')
+  expect(texts.find(t => t.text === 'code')?.props.color).toBe('permission')
+  expect((await ui.findAll({ type: 'Markdown' })).map(m => m.text)).toEqual(['Intro line.'])
+  await ui.unmount()
+})
+
+test('a quote holding block syntax, or a > inside a fence, stays with the engine', async $ => {
+  for (const text of ['```\n> not a quote\n```', '> - a list in a quote', '> > nested', '> ```\n> code\n> ```']) {
+    const ui = await mount($, text)
+    expect((await ui.findAll({ type: 'Text' })).filter(t => t.props.color === 'merged')).toHaveLength(0)
+    await ui.unmount()
+  }
+})
+
+test('with italics switched off, a quote-only block is left to the engine', { options: { italics: false } }, async $ => {
+  const ui = await mount($, '> A plain quote.')
+  expect((await ui.findAll({ type: 'Text' })).filter(t => t.props.color === 'merged')).toHaveLength(0)
+  expect(await ui.find({ type: 'Text', text: /▎/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('links in a redrawn row keep the engine link colour', async $ => {
+  const ui = await mount($, '**Bold** and [a link](https://example.com) and https://example.org')
+  const coloured = (await ui.findAll({ type: 'Text' })).filter(t => t.props.color === 'ansi256(12)')
+  expect(coloured).toHaveLength(2)
+  expect((await ui.findAll({ type: 'Link' })).map(l => l.props.href)).toEqual(['https://example.com', 'https://example.org'])
+  await ui.unmount()
+})

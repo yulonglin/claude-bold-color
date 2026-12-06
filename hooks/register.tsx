@@ -1,6 +1,6 @@
 import type { Register, RenderChildren } from 'claude-code'
 
-import { hasEmphasis, needsWholeMessage, split } from './parse'
+import { hasEmphasis, hasQuote, needsWholeMessage, split } from './parse'
 import type { Group, Inline, Row } from './parse'
 
 // Claude Code's own orange accent: a theme key, so it follows the light and dark
@@ -11,6 +11,9 @@ const CODE_COLOR = 'permission'
 // Italics in Claude Code's purple accent: unlike `suggestion`, which equals the code
 // colour in every built-in theme, it differs from code, quote grey and bold orange.
 const ITALIC_COLOR = 'merged'
+// Links in the colour the engine's renderer gives them (ANSI 256 index 12, bright blue,
+// measured on a native row), so links in redrawn rows look the same as elsewhere.
+const LINK_COLOR = 'ansi256(12)'
 // Past this many redrawn rows in one block, the engine draws it natively (see parse()).
 const MAX_STYLED_ROWS = 100
 
@@ -24,7 +27,8 @@ const parsed = new Map<string, Group[] | null>()
 function parse(text: string): Group[] | null {
   let groups = parsed.get(text)
   if (groups === undefined) {
-    groups = hasEmphasis(text, italics) && !needsWholeMessage(text) ? split(text, italics) : null
+    const styleable = hasEmphasis(text, italics) || (italics && hasQuote(text))
+    groups = styleable && !needsWholeMessage(text) ? split(text, italics) : null
     // A very long block goes back to the engine: redrawn rows cost ~70 µs each to check,
     // so the cap bounds one block at a few ms while ordinary replies keep their colour.
     const styledRows = groups?.reduce((n, g) => n + (g.kind === 'styled' ? g.rows.length : 0), 0) ?? 0
@@ -48,15 +52,15 @@ export const register: Register = (on, options) => {
   parsed.clear()
 
   // A literal matcher, so the engine itself skips every block with no bold or italic
-  // marker (and every other surface) without calling into the mod. It is BOLD|ITALIC
-  // from parse.ts; with italics off, an italic-only block enters and returns at once.
+  // marker (and every other surface) without calling into the mod. It is BOLD|ITALIC|QUOTE_LINE
+  // from parse.ts; with italics off, an italic- or quote-only block enters and returns at once.
   on(
     'ui.render',
     {
       component: 'AssistantMessage',
       surface: 'terminal',
       props: {
-        text: /\*\*[^*\n]+?\*\*|(^|[^\w])__[^_\n]+?__(?!\w)|(^|[^*\w])\*(?![\s*])[^*\n]*?[^\s*]\*(?!\*)|(^|[^\w])_(?![\s_])[^_\n]*?[^\s_]_(?!\w)/,
+        text: /\*\*[^*\n]+?\*\*|(^|[^\w])__[^_\n]+?__(?!\w)|(^|[^*\w])\*(?![\s*])[^*\n]*?[^\s*]\*(?!\*)|(^|[^\w])_(?![\s_])[^_\n]*?[^\s_]_(?!\w)|(?:^|\n)\s{0,3}>/,
       },
     },
     ($, e, next) => {
@@ -110,13 +114,18 @@ export const register: Register = (on, options) => {
           case 'link':
             // A bare URL is its own text: childless, so a terminal without OSC 8
             // prints it once rather than text-then-URL.
+            // Wrapped in the engine's own link colour, which a redrawn row otherwise loses.
             if (n.c.length === 1 && n.c[0]?.t === 'text' && n.c[0].v === n.href) {
-              return <Link key={key} href={n.href} />
+              return (
+                <Text key={key} color={LINK_COLOR}>
+                  <Link href={n.href} />
+                </Text>
+              )
             }
             return (
-              <Link key={key} href={n.href}>
-                {runs(n.c, key)}
-              </Link>
+              <Text key={key} color={LINK_COLOR}>
+                <Link href={n.href}>{runs(n.c, key)}</Link>
+              </Text>
             )
         }
       })
@@ -143,7 +152,14 @@ export const register: Register = (on, options) => {
       return (
         <Box key={k} flexDirection="row" marginLeft={r.depth * 2}>
           <Text dimColor={r.marker?.kind === 'quote'}>{marker(r)}</Text>
-          <Text italic={r.marker?.kind === 'quote'}>{runs(r.runs ?? [], k)}</Text>
+          {r.marker?.kind === 'quote' ? (
+            // The engine draws a quote body italic; it takes the italic colour like *italics*.
+            <Text italic {...(italics ? { color: ITALIC_COLOR } : {})}>
+              {runs(r.runs ?? [], k)}
+            </Text>
+          ) : (
+            <Text>{runs(r.runs ?? [], k)}</Text>
+          )}
         </Box>
       )
     }
